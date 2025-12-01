@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Catatan Berat Badan Harian</title>
+  <style>
+    :root{
+      --bg:#f6f7fb;
+      --card:#ffffff;
+      --accent:#2b6cb0;
+      --muted:#6b7280;
+      --success:#16a34a;
+      --danger:#ef4444;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    body{
+      margin:0;
+      background:var(--bg);
+      padding:22px;
+      color:#111827;
+    }
+    .container{
+      max-width:960px;
+      margin:0 auto;
+    }
+    h1{ margin:6px 0 18px; font-size:1.6rem; }
+    .card{
+      background:var(--card);
+      border-radius:12px;
+      padding:18px;
+      box-shadow: 0 6px 18px rgba(28,40,77,0.06);
+      margin-bottom:18px;
+    }
+    form {
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+      align-items:end;
+    }
+    label{ display:block; font-size:0.85rem; color:var(--muted); margin-bottom:6px; }
+    .field{
+      display:flex;
+      flex-direction:column;
+      min-width:150px;
+    }
+    input[type="date"], input[type="number"], input[type="text"], textarea {
+      padding:8px 10px;
+      border-radius:8px;
+      border:1px solid #e6e9ef;
+      font-size:0.95rem;
+      background:#fff;
+    }
+    textarea { min-height:44px; resize:vertical; }
+    .actions {
+      display:flex;
+      gap:8px;
+    }
+    button {
+      padding:8px 12px;
+      border-radius:8px;
+      border:0;
+      background:var(--accent);
+      color:#fff;
+      cursor:pointer;
+      font-weight:600;
+    }
+    button.secondary{
+      background:#eef2ff; color:var(--accent); border:1px solid #dbeafe;
+      font-weight:600;
+    }
+    button.danger{ background:var(--danger); }
+    .controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    table {
+      width:100%;
+      border-collapse: collapse;
+      font-size:0.95rem;
+    }
+    th, td {
+      padding:10px 8px;
+      border-bottom:1px solid #f1f3f5;
+      text-align:left;
+    }
+    th { font-size:0.85rem; color:var(--muted); font-weight:700; }
+    .muted { color:var(--muted); font-size:0.9rem; }
+    .small { font-size:0.85rem; }
+    .right { text-align:right; }
+    .btn-icon { padding:6px 8px; border-radius:8px; border:0; cursor:pointer; }
+    .btn-edit { background:#fef3c7; color:#b45309; }
+    .btn-delete { background:#fee2e2; color:#b91c1c; }
+    @media (max-width:720px){
+      form { flex-direction:column; align-items:stretch; }
+      .field { width:100% }
+    }
+    .chart-wrap { margin-top:8px; display:flex; gap:12px; align-items:center; }
+    canvas { background: linear-gradient(180deg,#ffffff00,#ffffff00); border-radius:8px; width:100%; height:160px; }
+    .no-data { padding:24px; text-align:center; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Catatan Berat Badan Harian</h1>
+
+    <div class="card" id="input-card">
+      <form id="entry-form">
+        <div class="field">
+          <label for="date">Tanggal</label>
+          <input id="date" type="date" required>
+        </div>
+
+        <div class="field">
+          <label for="weight">Berat (kg)</label>
+          <input id="weight" type="number" step="0.1" min="0" required placeholder="contoh: 67.5">
+        </div>
+
+        <div class="field" style="min-width:200px; flex:1;">
+          <label for="note">Catatan (opsional)</label>
+          <input id="note" type="text" placeholder="mis. setelah olahraga, puasa, dsb.">
+        </div>
+
+        <div class="actions">
+          <button id="save-btn" type="submit">Simpan</button>
+          <button id="clear-btn" type="button" class="secondary">Bersihkan Form</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div>
+          <strong>Riwayat Harian</strong>
+          <div class="muted small">Urut dari terbaru ke terlama</div>
+        </div>
+        <div class="controls">
+          <button id="export-csv" class="secondary">Export CSV</button>
+          <button id="clear-all" class="secondary">Hapus Semua</button>
+        </div>
+      </div>
+
+      <div id="table-wrap"></div>
+
+      <div class="chart-wrap">
+        <div style="flex:1">
+          <div class="muted small" style="margin-bottom:6px;">Grafik Tren Berat Badan</div>
+          <canvas id="trend-canvas" width="800" height="160"></canvas>
+        </div>
+        <div style="width:180px; text-align:center;">
+          <div class="muted small">Ringkasan</div>
+          <div id="summary" style="margin-top:8px; font-weight:700; font-size:1.1rem;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="text-align:center; margin-top:12px;" class="muted small">
+      Data disimpan di browser Anda (localStorage). Tidak sengaja bersihkan? Gunakan export CSV sebelumnya.
+    </div>
+  </div>
+
+  <script>
+    // KEY untuk localStorage
+    const STORAGE_KEY = 'catatanBeratHarian_v1';
+
+    // Elemen
+    const form = document.getElementById('entry-form');
+    const dateInput = document.getElementById('date');
+    const weightInput = document.getElementById('weight');
+    const noteInput = document.getElementById('note');
+    const tableWrap = document.getElementById('table-wrap');
+    const saveBtn = document.getElementById('save-btn');
+    const clearBtn = document.getElementById('clear-btn');
+    const clearAllBtn = document.getElementById('clear-all');
+    const exportCsvBtn = document.getElementById('export-csv');
+    const summaryDiv = document.getElementById('summary');
+    const canvas = document.getElementById('trend-canvas');
+    const ctx = canvas.getContext('2d');
+
+    let data = []; // {id, date (YYYY-MM-DD), weight (number), note}
+    let editingId = null;
+
+    // Inisialisasi tanggal hari ini pada form
+    function setToday() {
+      const today = new Date().toISOString().slice(0,10);
+      dateInput.value = today;
+    }
+
+    // Load dari localStorage
+    function load() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if(raw) data = JSON.parse(raw);
+        else data = [];
+      } catch(e) {
+        console.error('Gagal load data', e);
+        data = [];
+      }
+      render();
+    }
+
+    // Simpan ke localStorage
+    function saveStorage() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    // Tambah/update entry
+    form.addEventListener('submit', function(e){
+      e.preventDefault();
+      const date = dateInput.value;
+      const w = parseFloat(weightInput.value);
+      const note = noteInput.value.trim();
+
+      if(!date || isNaN(w)) {
+        alert('Tanggal dan berat harus diisi dengan benar.');
+        return;
+      }
+
+      if(editingId){
+        // update
+        const idx = data.findIndex(d => d.id === editingId);
+        if(idx >= 0){
+          data[idx].date = date;
+          data[idx].weight = w;
+          data[idx].note = note;
+        }
+        editingId = null;
+        saveBtn.textContent = 'Simpan';
+      } else {
+        // new
+        const id = 'id_'+Date.now();
+        data.push({ id, date, weight: w, note });
+      }
+
+      // sort descending by date
+      data.sort((a,b) => (b.date || '') .localeCompare(a.date || ''));
+      saveStorage();
+      render();
+      form.reset();
+      setToday();
+    });
+
+    clearBtn.addEventListener('click', function(){
+      form.reset();
+      editingId = null;
+      saveBtn.textContent = 'Simpan';
+      setToday();
+    });
+
+    // Hapus semua dengan konfirmasi
+    clearAllBtn.addEventListener('click', function(){
+      if(!data.length) return alert('Tidak ada data untuk dihapus.');
+      if(confirm('Yakin ingin menghapus SEMUA catatan? Tindakan ini tidak dapat dibatalkan.')) {
+        data = [];
+        saveStorage();
+        render();
+      }
+    });
+
+    // Export CSV
+    exportCsvBtn.addEventListener('click', function(){
+      if(!data.length) return alert('Tidak ada data untuk diexport.');
+      // CSV header
+      const rows = [['Tanggal','Berat(kg)','Catatan']];
+      // Use ascending date (oldest first) for CSV
+      const asc = [...data].sort((a,b)=>a.date.localeCompare(b.date));
+      for(const r of asc) rows.push([r.date, r.weight, (r.note||'')]);
+      const csvContent = rows.map(r => r.map(cell => `"${String(cell).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const blob = new Blob([csvContent], {type:'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'catatan-berat.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    // Render tabel + grafik + ringkasan
+    function render(){
+      if(!data.length){
+        tableWrap.innerHTML = '<div class="no-data">Belum ada catatan. Isi form di atas untuk menambahkan.</div>';
+        drawChart([]);
+        summaryDiv.textContent = '-';
+        return;
+      }
+
+      // Build table (newest first)
+      const rows = data.map(d => {
+        return `
+          <tr>
+            <td>${d.date}</td>
+            <td class="right">${Number(d.weight).toFixed(1)}</td>
+            <td>${escapeHtml(d.note||'')}</td>
+            <td class="right">
+              <button class="btn-icon btn-edit" data-id="${d.id}" title="Edit">✏️</button>
+              <button class="btn-icon btn-delete" data-id="${d.id}" title="Hapus">🗑️</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tableWrap.innerHTML = `
+        <table>
+          <thead>
+            <tr><th>Tanggal</th><th class="right">Berat</th><th>Catatan</th><th></th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+
+      // Attach listeners for edit/delete
+      tableWrap.querySelectorAll('.btn-edit').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          const id = btn.getAttribute('data-id');
+          startEdit(id);
+        });
+      });
+      tableWrap.querySelectorAll('.btn-delete').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          const id = btn.getAttribute('data-id');
+          if(confirm('Hapus catatan ini?')){
+            data = data.filter(d=>d.id !== id);
+            saveStorage();
+            render();
+          }
+        });
+      });
+
+      // Grafik: prepare ascending order (oldest -> newest)
+      const asc = [...data].sort((a,b)=>a.date.localeCompare(b.date));
+      const labels = asc.map(d => d.date);
+      const values = asc.map(d => Number(d.weight));
+      drawChart({labels, values});
+
+      // ringkasan: terakhir, perubahan sejak pertama, rata-rata
+      const newest = asc[asc.length-1].weight;
+      const oldest = asc[0].weight;
+      const diff = (newest - oldest);
+      const avg = (values.reduce((s,x)=>s+x,0) / values.length);
+      const diffText = diff === 0 ? '±0.0' : (diff > 0 ? '+'+diff.toFixed(1) : diff.toFixed(1));
+      summaryDiv.innerHTML = `${Number(newest).toFixed(1)} kg<br><span class="small muted">Δ sejak awal ${diffText} kg · rata-rata ${avg.toFixed(1)} kg</span>`;
+    }
+
+    // Start edit
+    function startEdit(id){
+      const item = data.find(d=>d.id===id);
+      if(!item) return;
+      dateInput.value = item.date;
+      weightInput.value = item.weight;
+      noteInput.value = item.note || '';
+      editingId = id;
+      saveBtn.textContent = 'Update';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // Simple chart drawer on canvas (no libs)
+    function drawChart(dataset){
+      // dataset: {labels:[], values:[]} or [] to clear
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      // scale to device pixel ratio
+      const DPR = window.devicePixelRatio || 1;
+      const W = canvas.clientWidth;
+      const H = canvas.clientHeight;
+      canvas.width = W * DPR;
+      canvas.height = H * DPR;
+      ctx.scale(DPR, DPR);
+
+      if(!dataset || !dataset.values || dataset.values.length < 1){
+        // draw placeholder
+        ctx.save();
+        ctx.font = '13px system-ui, Arial';
+        ctx.fillStyle = '#9CA3AF';
+        ctx.textAlign = 'center';
+        ctx.fillText('Tidak ada cukup data untuk grafik', W/2, H/2);
+        ctx.restore();
+        return;
+      }
+
+      const vals = dataset.values;
+      const labels = dataset.labels;
+      const padding = 24;
+      const minV = Math.min(...vals);
+      const maxV = Math.max(...vals);
+      const range = (maxV - minV) || 1;
+
+      // compute points
+      const stepX = (W - padding*2) / (vals.length - 1 || 1);
+      const points = vals.map((v,i) => {
+        const x = padding + i * stepX;
+        const y = padding + ( (maxV - v) / range ) * (H - padding*2);
+        return {x,y};
+      });
+
+      // gradient fill area under line
+      const gradient = ctx.createLinearGradient(0,0,0,H);
+      gradient.addColorStop(0, 'rgba(43,108,176,0.15)');
+      gradient.addColorStop(1, 'rgba(43,108,176,0.02)');
+
+      // path for area
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for(let i=1;i<points.length;i++){
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+      ctx.lineTo(W - padding, H - padding);
+      ctx.lineTo(padding, H - padding);
+      ctx.closePath();
+      ctx.fillStyle = gradient;
+      ctx.fill();
+
+      // path for line
+      ctx.beginPath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#2b6cb0';
+      ctx.moveTo(points[0].x, points[0].y);
+      for(let i=1;i<points.length;i++){
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+      ctx.stroke();
+
+      // draw points
+      points.forEach((p,i)=>{
+        // dot
+        ctx.beginPath();
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#2b6cb0';
+        ctx.lineWidth = 2;
+        ctx.arc(p.x, p.y, 4, 0, Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      // y labels (min & max)
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '12px system-ui, Arial';
+      ctx.textAlign = 'left';
+      ctx.fillText(maxV.toFixed(1)+' kg', 8, padding + 8);
+      ctx.fillText(minV.toFixed(1)+' kg', 8, H - padding);
+
+      // x labels: show first and last
+      ctx.textAlign = 'center';
+      ctx.fillText(labels[0] || '', padding, H - 6);
+      ctx.fillText(labels[labels.length-1] || '', W - padding, H - 6);
+    }
+
+    // small helper to escape HTML
+    function escapeHtml(str){
+      if(!str) return '';
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // init
+    setToday();
+    load();
+  </script>
+</body>
+</html>
